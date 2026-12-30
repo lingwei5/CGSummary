@@ -31,6 +31,20 @@ instance 与 physicaldevice 直接交互，physicaldevice 与 device 交互，�
 - Compute shader
 - 附录：Object Model、名词术语与概念解析
 
+layer name在develop doc,就是个字符串"VK_LAYER_KHRONOS_validation"
+extension的name是在头文件里有的，_EXTENSION_NAME,也是个字符串
+
+layer(instance) VK_EXT_surface
+extension (instance device)提供了api 结构体 标志位等构成的某种能力
+feature 一开始只有VkPhysicalDeviceFeatures下的几个bool值，小驼峰形式，后来变成pNext链
+
+vulkan的pipeline是baked immutable烘焙死了，不会变，只有DynamicState指定的状态可以运行时改变
+
+createinfo里的flag在填充某些功能时挺有用，如创建一signaled的Fence VK_FENCE_CREATE_SIGNALED_BIT
+其实就是给驱动添加了一些额外信息帮助更好的创建资源，在buffer创建上很明显，可以通过flag指定用途 存储类型等
+
+present engine 硬件相关的模块 尤其是相互没有关系 可并行的模块
+
 ## 贯穿全局的基础：所有权与 Handle（FAQ 补充，先读这一节）
 
 ### 所有权铁律：谁创建，谁销毁

@@ -4751,3 +4751,81 @@ void shutdown(void) {
 
 如果你现在的代码里有 `vkDeviceWaitIdle` 出现在帧循环或 resize 路径上，把那几行贴出来，我可以帮你换成基于 fence 的精确回收版本。
 
+# CreateInfo跟AllocateInfo的使用场景差异
+好问题，这是 Vulkan 对象模型里一个非常本质的划分。一句话总结：**`CreateInfo` 用来"从 Device 无中生有地创建一个独立对象"，`AllocateInfo` 用来"从一个已存在的池（Pool）里切出一块/一个对象"。** 这组命名差异直接对应了两套不同的生命周期管理方式。
+
+## 一、本质区别：创建 vs 从池中分配
+
+| | `*CreateInfo` → `vkCreateXxx` | `*AllocateInfo` → `vkAllocateXxx` |
+|---|---|---|
+| 来源 | 直接从 `VkDevice` 创建 | 必须指定一个**父池（Pool）对象** |
+| 对象性质 | 独立的、驱动托管的**重量级对象** | 从池中切出的**轻量级对象/块** |
+| 描述重点 | 描述"这是个什么东西、有哪些属性" | 描述"从哪个池切、切几个、什么规格" |
+| 释放方式 | `vkDestroyXxx`（显式销毁） | `vkFreeXxx`，或随池销毁自动释放 |
+| 典型例子 | `VkBufferCreateInfo`、`VkImageCreateInfo`、`VkPipelineCreateInfo`、`VkCommandPoolCreateInfo`、`VkDescriptorPoolCreateInfo`、`VkDeviceCreateInfo` | `VkCommandBufferAllocateInfo`、`VkDescriptorSetAllocateInfo`、`VkMemoryAllocateInfo` |
+
+## 二、判定口诀：看对象有没有"独立的身份和属性"
+
+**用 CreateInfo 的对象**——自身是"一等公民"，拥有完整属性、独立句柄、需要显式 `Destroy`：
+- `VkBuffer` / `VkImage`：描述大小、usage、格式、tiling 等；
+- `VkPipeline`：描述整个管线状态；
+- `VkCommandPool` / `VkDescriptorPool`：**池本身就是被 Create 出来的**；
+- `VkRenderPass`、`VkFramebuffer`、`VkDevice`、`VkInstance`……
+
+```c
+// Create：描述"要造一个什么样的对象"
+VkBufferCreateInfo createInfo{};      // 描述 Buffer 本身的属性
+createInfo.size = ...;
+createInfo.usage = ...;
+createInfo.sharingMode = ...;
+vkCreateBuffer(device, &createInfo, nullptr, &buffer);  // 产出独立对象
+```
+
+**用 AllocateInfo 的对象**——没有独立"身份"，本质是**从某块预算/池子里划出来的一份额度**，脱离池就没有意义：
+- `VkCommandBuffer`：从 `VkCommandPool` 分配；
+- `VkDescriptorSet`：从 `VkDescriptorPool` 分配；
+- `VkDeviceMemory`：从设备的内存堆里分配。
+
+```c
+// Allocate：描述"从哪个池、切几个、什么级别"
+VkCommandBufferAllocateInfo allocInfo{};
+allocInfo.commandPool = commandPool;          // ← 关键：必须有父池
+allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+allocInfo.commandBufferCount = 1;
+vkAllocateCommandBuffers(device, &allocInfo, &cmd);  // 从池中切出
+```
+
+## 三、为什么说"池"是理解的关键
+
+`Allocate` 系列对象有一个共同特征：**它们不能独立存在，必须依附于一个预先 Create 好的 Pool**。这形成了一个典型的两层结构：
+
+```
+vkCreateCommandPool(..., &commandPool)         // ① Create：先造"池"
+    └─ vkAllocateCommandBuffers(池, ..., &cmd) // ② Allocate：再从池里切"对象"
+
+vkCreateDescriptorPool(..., &descPool)         // ① Create
+    └─ vkAllocateDescriptorSets(池, ..., &set) // ② Allocate
+```
+
+这也是为什么资源释放时有"联动规则"：
+- **销毁池会连带释放池内所有对象**：`vkDestroyCommandPool` 会释放从中分配的所有 command buffer；`vkDestroyDescriptorPool` 会释放所有 descriptor set。
+- descriptor set / command buffer 通常**不需要单独 free**——直接销毁池一把回收更高效（这也是推荐做法）。只有 descriptor pool 显式开启了 `VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT` 时，才允许单独 `vkFreeDescriptorSets`。
+
+## 四、一个容易混淆的点：`VkMemoryAllocateInfo`
+
+注意 `VkMemoryAllocateInfo` 虽然叫 "AllocateInfo"，但语义上更接近"分配"——它对应 `vkAllocateMemory`，从物理设备的内存堆（heap）里分配一块 `VkDeviceMemory`。它不走"池"的路子，而是走"预算/堆"的路子：**先用 `VkBufferCreateInfo` 造出 Buffer 的"壳"，再用 `VkMemoryAllocateInfo` 分配真正的内存块，最后 `vkBindBufferMemory` 把两者绑起来**。这正体现了 Vulkan "对象与存储分离"的设计哲学。
+
+## 五、快速对照表
+
+| 你想做什么 | 用哪个 |
+|---|---|
+| 造一个 Buffer / Image / Pipeline / RenderPass | `XxxCreateInfo` + `vkCreateXxx` |
+| 造一个"池"（CommandPool / DescriptorPool） | `XxxCreateInfo` + `vkCreateXxx`（池本身是 Create 的） |
+| 从池里取出 CommandBuffer / DescriptorSet | `XxxAllocateInfo` + `vkAllocateXxx` |
+| 分配一块 GPU 显存 | `VkMemoryAllocateInfo` + `vkAllocateMemory` |
+| 清理 | Create 的用 `vkDestroy`；Allocate 的用 `vkFree` 或随池销毁 |
+
+**一句话总结**：`CreateInfo` 描述"**创建一个什么样的独立对象**"，配 `vkCreate`/`vkDestroy`，面向重量级、有独立身份的对象；`AllocateInfo` 描述"**从哪个池/堆里切出多少份额**"，配 `vkAllocate`/`vkFree`，面向依赖父池存在的轻量对象。**凡是看到 `Allocate`，一定去问"它从哪个池里来"；凡是看到 `Create`，一定去问"它有什么自身属性"。**
+
+**理清了基础划分后，想结合具体对象深入看看吗？你想先了解容易踩坑的显存分配逻辑，还是池化对象的高效管理技巧？**
+

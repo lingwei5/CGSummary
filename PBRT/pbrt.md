@@ -598,11 +598,11 @@ $$\frac{L(t)}{L(0)}=\lim_{n\to\infty}\left(1-\sigma_a\frac{t}{n}\right)^{n}=e^{-
 
 ### 11.1.2 Emission
 
-发光粒子单位长度上添加 $L_v(\mathrm{p},\omega)$。与吸收合并后的微分方程：
+发光粒子单位长度上添加 $L_e(\mathrm{p},\omega)$。与吸收合并后的微分方程：
 
-$$\frac{dL_o(\mathrm{p},-\omega)}{dt} = -\sigma_a(\mathrm{p},\omega)\,L_i(\mathrm{p},-\omega) + L_v(\mathrm{p},\omega)$$
+$$\frac{dL_o(\mathrm{p},-\omega)}{dt} = -\sigma_a(\mathrm{p},\omega)\,L_i(\mathrm{p},-\omega) + L_e(\mathrm{p},\omega)$$
 
-热平衡（Kirchhoff / detailed balance）：介质与环境同温时，radiance 沿传播方向不再净变化，代入上式得 $L_v = \sigma_a L$——吸收与发射恰好抵消。这也是红外仿真中烟尘/羽流等热辐射介质建模的出发点。
+热平衡（Kirchhoff / detailed balance）：介质与环境同温时，radiance 沿传播方向不再净变化，代入上式得 $L_e = \sigma_a L$——吸收与发射恰好抵消。这也是红外仿真中烟尘/羽流等热辐射介质建模的出发点。
 
 ### 11.1.3 Scattering：Out / In 与 Source Term
 
@@ -2045,9 +2045,8 @@ $$\frac{dL(\mathrm{p},\omega)}{dt} = -\sigma_t(\mathrm{p},\omega)\,L(\mathrm{p},
 
 其中 source 项（11.1.2 的发射 + 11.1.3 的 in-scattering 合并）：
 
-$$L_s(\mathrm{p},\omega) = \sigma_a(\mathrm{p},\omega)\,L_v(\mathrm{p},\omega) + \sigma_s(\mathrm{p},\omega) \int_{S^2} p(\mathrm{p},\omega',\omega)\,L_i(\mathrm{p},\omega')\,d\omega'$$
+$$L_s(\mathrm{p},\omega) = \sigma_a(\mathrm{p},\omega)\,L_e(\mathrm{p},\omega) + \sigma_s(\mathrm{p},\omega) \int_{S^2} p(\mathrm{p},\omega',\omega)\,L_i(\mathrm{p},\omega')\,d\omega'$$
 
-（pbrt 原书记发射为 $L_a$，本文沿用 11.1 的 $L_v$ 记号。）这是一个**积分-微分方程**：$L$ 的微分方程里又嵌着对 $L$ 的球面积分。
 
 ### 15.1.2 积分形式（求解）
 
@@ -2116,14 +2115,14 @@ VolPathIntegrator 实现。把 14 章的 path tracing 推广为"每一步先决�
        以概率 ρ = σ_s/σ_t 采样 phase function 继续（散射分支）
        否则吸收，路径终止（吸收分支）
   ③ 否则表面交互：与 14 章相同（BSDF 采样）
-  ④ 穿越每段介质时的发射：按 ∫ σ_a L_v T_r dt 累加（解析或采样估计）
+  ④ 穿越每段介质时的发射：按 ∫ σ_a L_e T_r dt 累加（解析或采样估计）
 ```
 
 要点：
 
 1. **体积顶点的分流规则**：一次交互以 $\rho$ 走散射、$1-\rho$ 走吸收——11.1.5"ρ 是交互级分流比（类比 Fresnel）"的直接应用
 2. **NEE 要穿过介质**：体积顶点到光源采样点的贡献含 $\int_0^d T_r\,dt$ 型积分——异质介质没有解析解，pbrt 用附加的自由程采样（重要性采样 $\propto \sigma_t T_r$）做无偏估计
-3. **发射路径**：与发光介质相交的线段上，把 $\sigma_a L_v$（热发射）沿 $T_r$ 积分累加——红外场景中烟/羽流的自发光辐射即从这个入口进入
+3. **发射路径**：与发光介质相交的线段上，把 $\sigma_a L_e$（热发射）沿 $T_r$ 积分累加——红外场景中烟/羽流的自发光辐射即从这个入口进入
 
 ## 15.4 Sampling Subsurface Reflection Functions
 
